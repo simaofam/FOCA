@@ -30941,5 +30941,70 @@ function fmExportPDF(){
 })();
 </script>
 <!-- FM-FIM -->
+<!-- AK-INICIO -->
+<script>
+// ═══ DASHBOARD: 🤖 Assistente · Kika ═══════════════════════════════════════
+// A mensagem que o assistente diário (Claude, tarefa das 21h10) escreve sobre o treino da Kika
+// fica em 'seasons/<época>__assist_kika' (documento só dele — não mexe nos dados da época).
+// O cartão aparece no Dashboard apenas com a equipa KIKA selecionada.
+var AK={doc:null,lido:0,aberto:false,ver:0};
+function akChave(){try{if(typeof fmKika==='function'){var k=fmKika();if(k&&k.key)return k.key;}}catch(e){}return 'custom:ec_1780398270049_p1mpsb';}
+function akE(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function akMd(t){
+  var L=String(t||'').replace(/\r/g,'').split('\n'),h='',lista=false,cit=false;
+  function inl(s){return akE(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*(?!\s)([^*]+?)\*(?!\*)/g,'$1<i>$2</i>');}
+  function fecha(){if(lista){h+='</ul>';lista=false;}if(cit){h+='</div>';cit=false;}}
+  L.forEach(function(l){
+    var m;
+    if(/^\s*>\s?/.test(l)){l=l.replace(/^\s*>\s?/,'');if(!cit){if(lista){h+='</ul>';lista=false;}h+='<div class="ak-q">';cit=true;}}
+    else if(cit){h+='</div>';cit=false;}
+    if((m=/^\s*#{1,4}\s+(.*)$/.exec(l))){if(lista){h+='</ul>';lista=false;}h+='<div class="ak-h">'+inl(m[1])+'</div>';}
+    else if((m=/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(l))){if(!lista){h+='<ul>';lista=true;}h+='<li>'+inl(m[1])+'</li>';}
+    else if(!l.trim()){if(lista){h+='</ul>';lista=false;}}
+    else {if(lista){h+='</ul>';lista=false;}h+='<p>'+inl(l)+'</p>';}
+  });
+  fecha();return h;
+}
+function akLer(cb){
+  if(typeof fbReady==='undefined'||!fbReady||!fbDB){cb&&cb();return;}
+  fbDB.collection('seasons').doc(fbDocId(cs)+'__assist_kika').get().then(function(d){AK.doc=d.exists?d.data():null;AK.lido=Date.now();cb&&cb();}).catch(function(e){console.warn('assistente:',e);cb&&cb();});
+}
+function akRender(){
+  var box=gi('dshAssist');
+  if(currentEscalao!==akChave()){if(box){box.innerHTML='';box.style.display='none';}return;}
+  if(!box){var ref=gi('dshNextSession');if(!ref)return;box=document.createElement('div');box.id='dshAssist';ref.parentNode.insertBefore(box,ref);}
+  if(Date.now()-AK.lido>120000){AK.lido=Date.now();akLer(akRender);}
+  var A=AK.doc,h='<div class="ak-card"><div class="ak-t">🤖 Assistente · Kika';
+  if(!A||!A.texto){box.innerHTML=h+'</div><div class="ak-v">Ainda não há mensagens. O assistente escreve todas as noites, depois do treino.</div></div>';box.style.display='';return;}
+  var hist=(A.hist||[]).filter(function(x){return x&&x.texto;}),sel=AK.ver?hist[hist.length-1-AK.ver]||null:null,M=sel||A;
+  var p=String(M.data||'').split('-'),quando=M.ts?new Date(M.ts).toLocaleString('pt-PT',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  h+='<span>· '+(p.length===3?p[2]+'/'+p[1]:'')+(quando?' · escrita '+akE(quando):'')+'</span>';
+  if(hist.length>1)h+='<span class="ak-nav"><button class="btn bg bs" data-ak="ant"'+(AK.ver>=hist.length-1?' disabled':'')+'>‹ anterior</button><button class="btn bg bs" data-ak="seg"'+(AK.ver<=0?' disabled':'')+'>seguinte ›</button></span>';
+  h+='</div><div class="ak-b'+(AK.aberto?' on':'')+'">'+akMd(M.texto)+'</div><button class="ak-mais" data-ak="mais">'+(AK.aberto?'Mostrar menos ▲':'Ler tudo ▼')+'</button></div>';
+  box.innerHTML=h;box.style.display='';
+}
+(function akInit(){
+  function wire(){
+    if(!gi('akCss')){var st=document.createElement('style');st.id='akCss';st.textContent=
+      '.ak-card{border:1px solid rgba(0,194,255,.35);background:linear-gradient(135deg,rgba(0,194,255,.10),rgba(13,42,84,.45));border-radius:14px;padding:12px 14px;margin:14px 0}'
+      +'.ak-t{font-family:Syne,sans-serif;font-weight:700;font-size:14px;color:var(--a);display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ak-t span{color:var(--wd);font-weight:400;font-family:inherit;font-size:12px}'
+      +'.ak-nav{margin-left:auto;display:flex;gap:6px}.ak-v{color:var(--wd);font-size:13px;margin-top:6px}'
+      +'.ak-b{font-size:13.5px;line-height:1.55;margin-top:8px;max-height:220px;overflow:hidden;position:relative;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}'
+      +'.ak-b.on{max-height:none;-webkit-mask-image:none;mask-image:none}.ak-b p{margin:4px 0}.ak-b ul{margin:4px 0 6px;padding-left:18px}.ak-b li{margin:2px 0}'
+      +'.ak-h{font-weight:700;color:var(--w);margin:10px 0 2px}.ak-q{border-left:3px solid var(--a);padding:2px 10px;margin:6px 0;background:rgba(0,194,255,.06);border-radius:0 8px 8px 0}'
+      +'.ak-mais{background:none;border:0;color:var(--a);font:inherit;font-size:12.5px;cursor:pointer;padding:6px 0 0}';
+      document.head.appendChild(st);}
+    if(typeof rDash==='function'&&!rDash.__ak){var o=rDash;rDash=function(){var r=o.apply(this,arguments);try{akRender();}catch(e){console.warn(e);}return r;};rDash.__ak=1;}
+    document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('[data-ak]');if(!b||!gi('dshAssist')||!gi('dshAssist').contains(b))return;var a=b.getAttribute('data-ak');
+      if(a==='mais')AK.aberto=!AK.aberto;else if(a==='ant')AK.ver++;else if(a==='seg')AK.ver=Math.max(0,AK.ver-1);akRender();});
+    try{akRender();}catch(e){console.warn(e);}
+    // a cloud fica pronta depois do arranque: lê a mensagem assim que puder
+    var n=0,t=setInterval(function(){n++;if((typeof fbReady!=='undefined'&&fbReady)||n>40){clearInterval(t);AK.lido=0;try{akRender();}catch(e){}}},500);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
+})();
+
+</script>
+<!-- AK-FIM -->
 </body>
 </html>
