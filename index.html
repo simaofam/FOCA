@@ -30941,6 +30941,56 @@ function fmExportPDF(){
 })();
 </script>
 <!-- FM-FIM -->
+
+<!-- MM-INICIO -->
+<script>
+// ═══ PLANOS DE TREINO: macrociclo e microciclo preenchidos a partir do Planeamento ═══
+// Ao escolher a data ou a equipa (e ao guardar), se Macrociclo/Microciclo estiverem vazios — ou ainda com o valor
+// que a FOCA lá pôs — usa a semana do Planeamento dessa equipa: micro = microciclo; macro = número no fim da fase
+// (PPG1, PPE1, COMP1 → 1; PPG3 → 3). Nunca substitui um valor escolhido à mão.
+function mmPlanoDe(equipa,iso){
+  if(!iso||typeof getPlanWeeks!=='function')return null;
+  var ws=getPlanWeeks(),i=-1;for(var k=0;k<ws.length;k++){if(iso>=ws[k].isoStart&&iso<=ws[k].isoEnd){i=k;break;}}
+  if(i<0)return null;
+  var keys=String(equipa||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+  if(typeof currentEscalao!=='undefined'&&currentEscalao&&currentEscalao!=='todos')keys.push(currentEscalao);
+  for(var j=0;j<keys.length;j++){
+    var P=D.planeamentos&&D.planeamentos[keys[j]],w=P&&P.weeks&&P.weeks[i];
+    if(!w)continue;
+    var micro=w.microciclo!=null&&w.microciclo!==''?String(w.microciclo):'',m=/(\d+)\s*$/.exec(String(w.fase||'')),macro=m?m[1]:'';
+    if(micro||macro)return {macro:macro,micro:micro,fase:w.fase||'',equipa:keys[j]};
+  }
+  return null;
+}
+function mmPor(sel,v){
+  if(!sel||!v)return false;
+  var atual=sel.value,auto=sel.getAttribute('data-mm');
+  if(atual&&atual!==auto)return false;          // escolhido à mão: não mexe
+  if(![].some.call(sel.options,function(o){return o.value===v;})){var o=document.createElement('option');o.value=v;o.textContent=(sel.id==='sMacro'?'Macrociclo ':'Microciclo ')+v;sel.appendChild(o);}
+  sel.value=v;sel.setAttribute('data-mm',v);return true;
+}
+function mmAuto(){
+  var d=gi('sData'),e=gi('sEquipa'),ma=gi('sMacro'),mi=gi('sMicro');if(!d||!ma||!mi)return;
+  var P=mmPlanoDe(e?e.value:'',d.value),dica=gi('mmDica');
+  var a=P&&mmPor(ma,P.macro),b=P&&mmPor(mi,P.micro);
+  if(!dica&&mi.parentNode){dica=document.createElement('div');dica.id='mmDica';dica.style.cssText='font-size:10px;color:var(--wd);margin-top:3px';mi.parentNode.appendChild(dica);}
+  if(dica)dica.textContent=(P&&(ma.getAttribute('data-mm')===ma.value&&ma.value||mi.getAttribute('data-mm')===mi.value&&mi.value))?'↺ Preenchido a partir do Planeamento'+(P.fase?' ('+P.fase+')':''):'';
+}
+(function mmInit(){
+  function wire(){
+    var d=gi('sData');if(d&&!d.__mm){d.__mm=1;d.addEventListener('change',mmAuto);}
+    ['sMacro','sMicro'].forEach(function(id){var s=gi(id);if(s&&!s.__mm){s.__mm=1;s.addEventListener('change',function(){if(s.value!==s.getAttribute('data-mm'))s.removeAttribute('data-mm');mmAuto();});}});
+    if(typeof renderEquipaTags==='function'&&!renderEquipaTags.__mm){var r=renderEquipaTags;renderEquipaTags=function(){var x=r.apply(this,arguments);try{mmAuto();}catch(e){}return x;};renderEquipaTags.__mm=1;}
+    // antes de guardar (o botão já está ligado ao saveS original): fase de captura no documento corre primeiro
+    document.addEventListener('click',function(ev){if(ev.target&&ev.target.closest&&ev.target.closest('#btnSvS')){try{mmAuto();}catch(e){}}},true);
+    // ao abrir uma sessão para editar, os valores gravados contam como escolhidos à mão
+    if(typeof openM==='function'&&!openM.__mm){var o=openM;openM=function(id){var x=o.apply(this,arguments);if(id==='mS'){['sMacro','sMicro'].forEach(function(k){var s=gi(k);if(s)s.removeAttribute('data-mm');});var dc=gi('mmDica');if(dc)dc.textContent='';setTimeout(mmAuto,0);}return x;};openM.__mm=1;}
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
+})();
+
+</script>
+<!-- MM-FIM -->
 <!-- AK-INICIO -->
 <script>
 // ═══ DASHBOARD: 🤖 Assistente · Kika ═══════════════════════════════════════
@@ -30976,9 +31026,10 @@ function akRender(){
   if(Date.now()-AK.lido>120000){AK.lido=Date.now();akLer(akRender);}
   var A=AK.doc,h='<div class="ak-card"><div class="ak-t">🤖 Assistente · Kika';
   if(!A||!A.texto){box.innerHTML=h+'</div><div class="ak-v">Ainda não há mensagens. O assistente escreve todas as noites, depois do treino.</div></div>';box.style.display='';return;}
-  var hist=(A.hist||[]).filter(function(x){return x&&x.texto;}),sel=AK.ver?hist[hist.length-1-AK.ver]||null:null,M=sel||A;
+  var hist=(A.hist||[]).filter(function(x){return x&&x.texto;}).sort(function(a,b){return (a.data||'').localeCompare(b.data||'')||(a.ts||0)-(b.ts||0);}),sel=AK.ver?hist[hist.length-1-AK.ver]||null:null,M=sel||A;
   var p=String(M.data||'').split('-'),quando=M.ts?new Date(M.ts).toLocaleString('pt-PT',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
-  h+='<span>· '+(p.length===3?p[2]+'/'+p[1]:'')+(quando?' · escrita '+akE(quando):'')+'</span>';
+  var TIP={semanal:'📅 Balanço semanal',competicao:'🏁 Pré-competição'};
+  h+=(TIP[M.tipo]?'<span class="ak-tipo">'+TIP[M.tipo]+'</span>':'')+'<span>· '+(p.length===3?p[2]+'/'+p[1]:'')+(quando?' · escrita '+akE(quando):'')+'</span>';
   if(hist.length>1)h+='<span class="ak-nav"><button class="btn bg bs" data-ak="ant"'+(AK.ver>=hist.length-1?' disabled':'')+'>‹ anterior</button><button class="btn bg bs" data-ak="seg"'+(AK.ver<=0?' disabled':'')+'>seguinte ›</button></span>';
   h+='</div><div class="ak-b'+(AK.aberto?' on':'')+'">'+akMd(M.texto)+'</div><button class="ak-mais" data-ak="mais">'+(AK.aberto?'Mostrar menos ▲':'Ler tudo ▼')+'</button></div>';
   box.innerHTML=h;box.style.display='';
@@ -30988,6 +31039,7 @@ function akRender(){
     if(!gi('akCss')){var st=document.createElement('style');st.id='akCss';st.textContent=
       '.ak-card{border:1px solid rgba(0,194,255,.35);background:linear-gradient(135deg,rgba(0,194,255,.10),rgba(13,42,84,.45));border-radius:14px;padding:12px 14px;margin:14px 0}'
       +'.ak-t{font-family:Syne,sans-serif;font-weight:700;font-size:14px;color:var(--a);display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ak-t span{color:var(--wd);font-weight:400;font-family:inherit;font-size:12px}'
+      +'.ak-tipo{background:rgba(245,200,66,.15);color:#f5c842!important;border-radius:6px;padding:1px 7px;font-weight:600!important}'
       +'.ak-nav{margin-left:auto;display:flex;gap:6px}.ak-v{color:var(--wd);font-size:13px;margin-top:6px}'
       +'.ak-b{font-size:13.5px;line-height:1.55;margin-top:8px;max-height:220px;overflow:hidden;position:relative;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}'
       +'.ak-b.on{max-height:none;-webkit-mask-image:none;mask-image:none}.ak-b p{margin:4px 0}.ak-b ul{margin:4px 0 6px;padding-left:18px}.ak-b li{margin:2px 0}'

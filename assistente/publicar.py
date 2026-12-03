@@ -5,7 +5,8 @@ Grava SÓ no documento 'seasons/<época>__assist_kika' (nunca nos dados da époc
   {data, ts, texto, hist:[{data, ts, texto}] (últimas 30), memoria?}
 
 Uso:
-  python3 -I publicar.py mensagem.md [AAAA-MM-DD]          publica a mensagem do dia
+  python3 -I publicar.py mensagem.md [AAAA-MM-DD] [--tipo diario|semanal|competicao] [--ref ID]
+                                                           publica a mensagem (por omissão: do dia)
   python3 -I publicar.py --ler                             mostra o documento (inclui a memória)
   python3 -I publicar.py --memoria memoria.md              substitui a memória do assistente
 """
@@ -79,15 +80,20 @@ def main():
         texto = open(a[1], encoding='utf-8').read()
         gravar(hoje, key, {'memoria': texto, 'memoriaTs': int(time.time() * 1000)})
         print('memória gravada (%d caracteres)' % len(texto)); return
-    texto = open(a[0], encoding='utf-8').read().strip()
-    dia = dt.date.fromisoformat(a[1]) if len(a) > 1 else hoje
+    tipo = a[a.index('--tipo') + 1] if '--tipo' in a else 'diario'
+    ref = a[a.index('--ref') + 1] if '--ref' in a else ''
+    pos = [x for i, x in enumerate(a) if not x.startswith('--') and (i == 0 or a[i - 1] not in ('--tipo', '--ref'))]
+    texto = open(pos[0], encoding='utf-8').read().strip()
+    dia = dt.date.fromisoformat(pos[1]) if len(pos) > 1 else hoje
     atual = ler(dia, key)
     ts = int(time.time() * 1000)
-    hist = [h for h in (atual.get('hist') or []) if h and h.get('data') != dia.isoformat()]
-    hist.append({'data': dia.isoformat(), 'ts': ts, 'texto': texto})
-    hist = sorted(hist, key=lambda h: h.get('data') or '')[-30:]
-    gravar(dia, key, {'data': dia.isoformat(), 'ts': ts, 'texto': texto, 'hist': hist})
-    print('publicado no Dashboard da FOCA: %s (%d caracteres, %d no histórico)' % (dia.isoformat(), len(texto), len(hist)))
+    hist = [h for h in (atual.get('hist') or []) if h and not (h.get('data') == dia.isoformat() and (h.get('tipo') or 'diario') == tipo)]
+    novo = {'data': dia.isoformat(), 'ts': ts, 'texto': texto, 'tipo': tipo}
+    if ref: novo['ref'] = ref
+    hist.append(novo)
+    hist = sorted(hist, key=lambda h: (h.get('data') or '', h.get('ts') or 0))[-40:]
+    gravar(dia, key, {'data': dia.isoformat(), 'ts': ts, 'texto': texto, 'tipo': tipo, 'ref': ref, 'hist': hist})
+    print('publicado no Dashboard da FOCA: %s · %s (%d caracteres, %d no histórico)' % (dia.isoformat(), tipo, len(texto), len(hist)))
 
 
 if __name__ == '__main__':
