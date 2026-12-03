@@ -3,6 +3,7 @@
 
   python3 -I kika_rel.py semana [AAAA-MM-DD]        semana de segunda até ao dia indicado (por omissão: hoje)
   python3 -I kika_rel.py competicao [AAAA-MM-DD]    próxima competição da Kika (convocatória) nos 7 dias seguintes
+  python3 -I kika_rel.py site [AAAA-MM-DD]          dados do site Controlo de Treino (últimos 7 dias)
   python3 -I kika_rel.py competicao-auto            só se faltarem 1–3 dias e ainda não houver relatório publicado;
                                                     senão escreve SEM_RELATORIO
 """
@@ -112,31 +113,60 @@ def sheet(nome):
         return 'ERRO: ' + str(e)[:120]
 
 
+def _n(x):
+    try: return float(str(x).replace(',', '.'))
+    except Exception: return None
+
+
+def _dmy(x):
+    x = (x or '').strip()
+    for f in ('%Y/%m/%d', '%d/%m/%Y', '%Y-%m-%d'):
+        try: return dt.datetime.strptime(x, f).date()
+        except Exception: pass
+    return None
+
+
+def fase_ciclo(dia, pausa):
+    """Regra do site: 6 dias de pausa + 21 de pílula = 27 dias; menstruação do 3.º ao 6.º dia da pausa."""
+    k = (dia - pausa).days % 27 + 1
+    if k <= 6: return f'dia {k} do ciclo · pausa' + (' (menstruação)' if 3 <= k <= 6 else '')
+    return f'dia {k} do ciclo · pílula, {(k - 7) // 7 + 1}.ª semana'
+
+
 def controlo_site(w, de, ate, dias_comp=()):
-    """Dados do site Controlo de Treino KIKA (Google Sheets)."""
+    """Dados do site Controlo de Treino KIKA (Google Sheets publicadas)."""
     w('\n## Site «Controlo de Treino KIKA»')
     T = sheet('treino')
     if isinstance(T, str):
-        w(f'- Sem acesso às folhas do site ({T}). Para incluir: autorizar docs.google.com e *.googleusercontent.com nas definições do Claude.')
+        w(f'- Sem acesso às folhas do site ({T}).')
         return
-    linhas = [r for r in T if de.isoformat() <= (r.get('data') or '')[:10] <= ate.isoformat()]
+    linhas = [r for r in T if _dmy(r.get('DATA')) and de <= _dmy(r['DATA']) <= ate and (r.get('FC_BASAL') or r.get('CARGA DIA'))]
     if not linhas:
-        ult = max((r.get('data') or '' for r in T), default='')
-        w(f'- Sem registos neste período (último registo na folha: {ult or "—"}).')
+        w('- Sem registos neste período.')
     else:
-        w('| Dia | Carga | Aguda | Crónica | ACWR | Prontidão | FC basal | Sono | Monotonia | Conselho / alerta |\n|---|---|---|---|---|---|---|---|---|---|')
+        w('| Dia | FC basal | Sono/recup. | PSE AM / PM (min) | Carga | Aguda | Crónica | ACWR | Monotonia | Prontidão | Alerta · conselho · pico |\n|---|---|---|---|---|---|---|---|---|---|---|')
         for r in linhas:
-            f = lambda k, n=1: (f'{float(r[k]):.{n}f}' if (r.get(k) or '').replace('.', '', 1).replace('-', '', 1).isdigit() else (r.get(k) or '—'))
-            w(f'| {r["data"][:10]} | {f("carga_dia", 0)} | {f("carga_aguda", 0)} | {f("carga_cronica", 0)} | {f("acwr", 2)} | {f("score", 0)} | {r.get("fc_basal") or "—"} | {r.get("sono") or "—"} | {f("monotonia", 2)} | {(r.get("conselho") or "").strip()} / {(r.get("alerta") or "").strip()} |')
+            am = f'{r.get("PSE COMBINADA T1") or "—"} ({r.get("DURAÇÃO MIN_T1 AM") or "—"})'; pm = f'{r.get("PSE COMBINADA T2") or "—"} ({r.get("DURAÇÃO MIN_T2 PM") or "—"})'
+            w(f'| {_dmy(r["DATA"]).strftime("%d/%m")} | {r.get("FC_BASAL") or "—"} | {r.get("RECUPERAÇÃO/SONO") or "—"} | {am} / {pm} | {r.get("CARGA DIA") or "—"} | {r.get("CARGA AGUDA") or "—"} | {r.get("CARGA CRONICA") or "—"} | {r.get("RACIO ACWR") or "—"} | {r.get("MONOTONIA INDICE") or "—"} | {r.get("SCORE PRONTIDÃO") or "—"} | {(r.get("ALERTAS") or "").strip()} · {(r.get("CONSELHO TECNICO") or "").strip()} · {(r.get("PREVISÃO PICO") or "").strip()} |')
+        fcs = [_n(r.get('FC_BASAL')) for r in T if _dmy(r.get('DATA')) and ate - dt.timedelta(days=35) <= _dmy(r['DATA']) < de and _n(r.get('FC_BASAL'))]
+        if fcs: w(f'- FC basal habitual (5 semanas antes): {statistics.mean(fcs):.1f} bpm')
     P = sheet('peso')
-    if isinstance(P, list) and P:
-        w('- Peso (últimos registos): ' + '; '.join(', '.join(f'{k} {v}' for k, v in list(r.items())[:3] if v) for r in P[-3:]))
+    if isinstance(P, list):
+        P = [r for r in P if _dmy(r.get('Data'))]
+        if P: w('- Peso (últimos registos): ' + '; '.join(f'{_dmy(r["Data"]).strftime("%d/%m/%Y")} {r.get("Peso")} kg' + (f' ({r["Observações"]})' if r.get('Observações') else '') for r in sorted(P, key=lambda r: _dmy(r['Data']))[-3:]))
     A = sheet('analises')
-    if isinstance(A, list) and A:
-        w('- Análises (último registo): ' + ', '.join(f'{k} {v}' for k, v in A[-1].items() if v))
+    if isinstance(A, list):
+        A = [r for r in A if _dmy(r.get('Data'))]
+        if A:
+            ult = max(_dmy(r['Data']) for r in A); R = [r for r in A if _dmy(r['Data']) == ult]
+            fora = [r for r in R if _n(r.get('Valor')) is not None and ((_n(r.get('Ref Min')) is not None and _n(r['Valor']) < _n(r['Ref Min'])) or (_n(r.get('Ref Max')) is not None and _n(r['Valor']) > _n(r['Ref Max'])))]
+            w(f'- Últimas análises: {ult.strftime("%d/%m/%Y")} ({len(R)} parâmetros' + (f', {R[0]["Nota"]}' if R[0].get('Nota') else '') + ')' + ('; fora da referência: ' + ', '.join(f'{r["Parametro"]} {r["Valor"]} ({r.get("Ref Texto") or ""})' for r in fora) if fora else '; todos dentro da referência'))
     C = sheet('ciclo')
-    if isinstance(C, list) and C and dias_comp:
-        w('- Ciclo (folha 3 do site): ' + '; '.join(', '.join(f'{k} {v}' for k, v in r.items() if v) for r in C[:6]) + f' · dias de competição: {", ".join(x.strftime("%d/%m") for x in dias_comp)} (calcular a fase do ciclo nesses dias com a regra do site: 6 dias de pausa + 21 de pílula = 27 dias).')
+    if isinstance(C, list) and dias_comp:
+        pausas = sorted(_dmy(r['Data']) for r in C if (r.get('Tipo') or '').upper().startswith('PAUSA') and _dmy(r.get('Data')))
+        if pausas:
+            p0 = pausas[-1]
+            w('- Ciclo (1.º dia da última pausa ' + p0.strftime('%d/%m/%Y') + '): ' + '; '.join(f'{x.strftime("%d/%m")} {fase_ciclo(x, p0)}' for x in dias_comp))
 
 
 def semana(hoje):
@@ -305,4 +335,6 @@ if __name__ == '__main__':
     if a[0] == 'semana': semana(dia)
     elif a[0] == 'competicao': competicao(dia)
     elif a[0] == 'competicao-auto': competicao(dia, auto=True)
+    elif a[0] == 'site':
+        L = []; controlo_site(L.append, dia - dt.timedelta(days=6), dia); print('\n'.join(L))
     else: print(__doc__)

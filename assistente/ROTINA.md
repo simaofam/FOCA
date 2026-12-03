@@ -21,6 +21,9 @@ sem acesso ao projeto, o campo `memoria` de `python3 -I publicar.py --ler`. Segu
 
 1. `python3 -I kika_dia.py` → dossier do dia (Planeamento, Dinâmica, prescrito hoje e amanhã, tempos registados com
    comparação, PSE/avaliação, bem-estar, carga de 14 dias).
+   E `python3 -I kika_rel.py site` → últimos 7 dias do site «Controlo de Treino KIKA» (FC basal, sono, PSE combinada,
+   carga, ACWR, monotonia, prontidão, alertas, peso, análises). Usar no `## Estado` (ex.: FC basal acima do habitual,
+   ACWR fora de 0,8–1,3, alertas do site).
 2. Mensagem do dia (200–350 palavras, markdown simples: **negrito**, `##`, listas com `-`):
    - 1.ª linha: **Kika · <dia e data> · <sessão(ões) e tipo>** (microciclo, tipo de microciclo, dias até à próxima CA)
    - `## Prescrito vs planeado` · `## Performance` (tempos vs alvos e vs as mesmas séries anteriores; atenção ao
