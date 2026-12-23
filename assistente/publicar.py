@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Publica a mensagem do assistente no cartão «🤖 Assistente · Kika» do Dashboard da FOCA.
 
-Grava SÓ no documento 'seasons/<época>__assist_kika' (nunca nos dados da época):
+Grava SÓ no documento 'seasons/<época>__assist_kika' (nunca nos dados da época).
+Com --alvo gc grava em 'seasons/<época>__assist_gc' (cartão «🤖 Assistente · Grupo de Controlo», equipa Absolutos):
   {data, ts, texto, hist:[{data, ts, texto}] (últimas 30), memoria?}
 
 Uso:
-  python3 -I publicar.py mensagem.md [AAAA-MM-DD] [--tipo diario|semanal|competicao] [--ref ID]
+  python3 -I publicar.py mensagem.md [AAAA-MM-DD] [--tipo diario|semanal|competicao] [--ref ID] [--alvo kika|gc]
                                                            publica a mensagem (por omissão: do dia)
   python3 -I publicar.py --ler                             mostra o documento (inclui a memória)
   python3 -I publicar.py --memoria memoria.md              substitui a memória do assistente
@@ -27,8 +28,11 @@ def ep_de(dia):
     return f'{a}-{a + 1}'
 
 
+ALVO = '__assist_gc' if ('--alvo' in sys.argv and sys.argv[sys.argv.index('--alvo') + 1] == 'gc') else '__assist_kika'
+
+
 def url(dia, key, extra=''):
-    return f'https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents/seasons/{ep_de(dia)}__assist_kika?key={key}{extra}'
+    return f'https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents/seasons/{ep_de(dia)}{ALVO}?key={key}{extra}'
 
 
 def val(v):
@@ -74,6 +78,7 @@ def main():
     hoje = dt.datetime.now(lx).date()
     key = api_key()
     a = sys.argv[1:]
+    if '--alvo' in a: i = a.index('--alvo'); a = a[:i] + a[i + 2:]
     if not a or a[0] == '--ler':
         print(json.dumps(ler(hoje, key), ensure_ascii=False, indent=1)); return
     if a[0] == '--memoria':
@@ -93,7 +98,7 @@ def main():
     hist.append(novo)
     hist = sorted(hist, key=lambda h: (h.get('data') or '', h.get('ts') or 0))[-40:]
     gravar(dia, key, {'data': dia.isoformat(), 'ts': ts, 'texto': texto, 'tipo': tipo, 'ref': ref, 'hist': hist})
-    print('publicado no Dashboard da FOCA: %s · %s (%d caracteres, %d no histórico)' % (dia.isoformat(), tipo, len(texto), len(hist)))
+    print('publicado no Dashboard da FOCA (%s): %s · %s (%d caracteres, %d no histórico)' % ('Grupo de Controlo' if ALVO == '__assist_gc' else 'Kika', dia.isoformat(), tipo, len(texto), len(hist)))
 
 
 if __name__ == '__main__':

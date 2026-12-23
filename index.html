@@ -25679,15 +25679,15 @@ function kkCargaDias(ki,ate,nDias){
     if(ex&&(ex.estado==='ausente')) return;
     var rpe=(ex&&ex.rpe)?parseInt(ex.rpe,10):parseInt(a.rpe,10); if(!rpe) return;
     var c=rpe*(parseInt(a.duracaoMin,10)||90), k=a.sessaoId||('r_'+a.registoId);
-    if(!porTreino[k]||porTreino[k].c<c) porTreino[k]={c:c,d:a.data,rpe:rpe};
+    if(!porTreino[k]||porTreino[k].c<c) porTreino[k]={c:c,d:a.data,rpe:rpe,g:!(ex&&ex.rpe),dur:parseInt(a.duracaoMin,10)||0};
   });
   // PSE do questionário de bem-estar (por treino AM/PM): conta quando o treino não tem avaliação com PSE
   var lista=beEntradas(nadId);
   lista.forEach(function(e){
     var p=beVal(e,'pse'); if(p==null||!dias[e.data]) return;
     var ses=sess.filter(function(s){return s.data===e.data&&vistos[s.id]&&(!e.per||((s.hora||'12:00')<'14:00'?'m':'t')===e.per);})[0];
-    var k=ses?ses.id:('q_'+e.data+'_'+e.per); if(porTreino[k]) return;
-    var dur=90; try{var dd=anDinDia(ki.key,e.data),dp=dd&&anDinPer(dd,e.per||'m');if(dp&&dp.duracao)dur=dp.duracao;}catch(x){}
+    var k=ses?ses.id:('q_'+e.data+'_'+e.per), prev=porTreino[k]; if(prev&&!(ki.gc&&prev.g)) return;
+    var dur=prev&&prev.dur?prev.dur:90; if(!(prev&&prev.dur)) try{var dd=anDinDia(ki.key,e.data),dp=dd&&anDinPer(dd,e.per||'m');if(dp&&dp.duracao)dur=dp.duracao;}catch(x){}
     porTreino[k]={c:p*dur,d:e.data,rpe:p,q:1};
   });
   Object.keys(porTreino).forEach(function(k){var t=porTreino[k];dias[t.d].srpe+=t.c;dias[t.d].pse.push(t.rpe);});
@@ -30639,6 +30639,7 @@ function fmSerie(v){
   // carga real (PSE × min)
   var reais={};
   if(v.ki){var nPast=anDateDiff(ini,hoje)+1;if(nPast>0)kkCargaDias(v.ki,hoje,nPast).forEach(function(d){if(d.srpe>0)reais[d.data]=d.srpe;});}
+  else if(v.ids&&v.ids.length&&typeof gcKi==='function'){var nP=anDateDiff(ini,hoje)+1,soma={},cont={};if(nP>0)v.ids.forEach(function(id){var n=(D.nadadores||[]).find(function(x){return x.id===id;});if(!n)return;kkCargaDias(gcKi(n),hoje,nP).forEach(function(d){if(d.srpe>0){soma[d.data]=(soma[d.data]||0)+d.srpe;cont[d.data]=(cont[d.data]||0)+1;}});});Object.keys(soma).forEach(function(d){reais[d]=soma[d]/cont[d];});}
   else{var ids={},porT={};sess.forEach(function(s){ids[s.id]=s;});
     (D.avaliacoesSerie||[]).forEach(function(a){if(!a.data||!a.rpe||!a.sessaoId||!ids[a.sessaoId]||a.data>hoje)return;var c=(parseInt(a.rpe,10)||0)*(parseInt(a.duracaoMin,10)||90);if(!porT[a.sessaoId]||porT[a.sessaoId].c<c)porT[a.sessaoId]={c:c,d:a.data};});
     Object.keys(porT).forEach(function(k){reais[porT[k].d]=(reais[porT[k].d]||0)+porT[k].c;});}
@@ -30997,7 +30998,9 @@ function mmAuto(){
 // A mensagem que o assistente diário (Claude, tarefa das 21h10) escreve sobre o treino da Kika
 // fica em 'seasons/<época>__assist_kika' (documento só dele — não mexe nos dados da época).
 // O cartão aparece no Dashboard apenas com a equipa KIKA selecionada.
-var AK={doc:null,lido:0,aberto:false,ver:0};
+var AK={docs:{},lidoS:{},suf:'',aberto:false,ver:0};
+// Kika → '__assist_kika' · Grupo de Controlo (equipa Absolutos, com nadadores escolhidos) → '__assist_gc'
+function akAlvo(){if(currentEscalao===akChave())return {suf:'__assist_kika',t:'Kika'};if(typeof gcIds==='function'&&currentEscalao===GC_EQ&&gcIds().length)return {suf:'__assist_gc',t:'Grupo de Controlo'};return null;}
 function akChave(){try{if(typeof fmKika==='function'){var k=fmKika();if(k&&k.key)return k.key;}}catch(e){}return 'custom:ec_1780398270049_p1mpsb';}
 function akE(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function akMd(t){
@@ -31015,16 +31018,19 @@ function akMd(t){
   });
   fecha();return h;
 }
-function akLer(cb){
+function akLer(cb,suf){
+  suf=suf||'__assist_kika';
   if(typeof fbReady==='undefined'||!fbReady||!fbDB){cb&&cb();return;}
-  fbDB.collection('seasons').doc(fbDocId(cs)+'__assist_kika').get().then(function(d){AK.doc=d.exists?d.data():null;AK.lido=Date.now();cb&&cb();}).catch(function(e){console.warn('assistente:',e);cb&&cb();});
+  fbDB.collection('seasons').doc(fbDocId(cs)+suf).get().then(function(d){AK.docs[suf]=d.exists?d.data():null;AK.lidoS[suf]=Date.now();cb&&cb();}).catch(function(e){console.warn('assistente:',e);cb&&cb();});
 }
 function akRender(){
   var box=gi('dshAssist');
-  if(currentEscalao!==akChave()){if(box){box.innerHTML='';box.style.display='none';}return;}
+  var al=akAlvo();
+  if(!al){if(box){box.innerHTML='';box.style.display='none';}return;}
+  if(AK.suf!==al.suf){AK.suf=al.suf;AK.ver=0;AK.aberto=false;}
   if(!box){var ref=gi('dshNextSession');if(!ref)return;box=document.createElement('div');box.id='dshAssist';ref.parentNode.insertBefore(box,ref);}
-  if(Date.now()-AK.lido>120000){AK.lido=Date.now();akLer(akRender);}
-  var A=AK.doc,h='<div class="ak-card"><div class="ak-t">🤖 Assistente · Kika';
+  if(Date.now()-(AK.lidoS[al.suf]||0)>120000){AK.lidoS[al.suf]=Date.now();akLer(akRender,al.suf);}
+  var A=AK.docs[al.suf],h='<div class="ak-card"><div class="ak-t">🤖 Assistente · '+al.t;
   if(!A||!A.texto){box.innerHTML=h+'</div><div class="ak-v">Ainda não há mensagens. O assistente escreve todas as noites, depois do treino.</div></div>';box.style.display='';return;}
   var hist=(A.hist||[]).filter(function(x){return x&&x.texto;}).sort(function(a,b){return (a.data||'').localeCompare(b.data||'')||(a.ts||0)-(b.ts||0);}),sel=AK.ver?hist[hist.length-1-AK.ver]||null:null,M=sel||A;
   var p=String(M.data||'').split('-'),quando=M.ts?new Date(M.ts).toLocaleString('pt-PT',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -31051,12 +31057,280 @@ function akRender(){
       if(a==='mais')AK.aberto=!AK.aberto;else if(a==='ant')AK.ver++;else if(a==='seg')AK.ver=Math.max(0,AK.ver-1);akRender();});
     try{akRender();}catch(e){console.warn(e);}
     // a cloud fica pronta depois do arranque: lê a mensagem assim que puder
-    var n=0,t=setInterval(function(){n++;if((typeof fbReady!=='undefined'&&fbReady)||n>40){clearInterval(t);AK.lido=0;try{akRender();}catch(e){}}},500);
+    var n=0,t=setInterval(function(){n++;if((typeof fbReady!=='undefined'&&fbReady)||n>40){clearInterval(t);AK.lidoS={};try{akRender();}catch(e){}}},500);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
 })();
 
 </script>
 <!-- AK-FIM -->
+<!-- GC-INICIO -->
+<style>
+.gc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--b)}
+.gc-tab{border:1px solid var(--b);background:var(--wf);color:var(--w);border-radius:20px;padding:6px 12px;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.gc-tab.on{background:rgba(0,194,255,.16);border-color:var(--a);color:var(--a);font-weight:600}
+.gc-tab i{font-style:normal;font-size:11px}
+.gc-tb td.gc-n{font-weight:600;white-space:nowrap}
+.gc-tb tbody tr{cursor:pointer}.gc-tb tbody tr:hover{background:rgba(0,194,255,.06)}
+.gc-grid{border-collapse:collapse;font-size:11px}
+.gc-grid th{color:var(--wd);font-weight:500;padding:3px 2px;text-align:center;white-space:nowrap;font-size:10px}
+.gc-grid th.gc-n{text-align:left}
+.gc-grid td{padding:1px;text-align:center}
+.gc-grid td.gc-n{text-align:left;padding-right:8px;white-space:nowrap;font-size:12px}
+.gc-c{display:block;min-width:24px;border-radius:5px;padding:3px 1px;font-weight:600;color:#08131f}
+.gc-c.v{background:none;color:var(--wd);font-weight:400}
+.gc-sel{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px;max-height:55vh;overflow:auto}
+.gc-sel label{display:flex;align-items:center;gap:8px;border:1px solid var(--b);border-radius:10px;padding:8px 10px;cursor:pointer;font-size:13px}
+.gc-sel label.on{border-color:var(--a);background:rgba(0,194,255,.08)}
+.gc-sel input{width:16px;height:16px;accent-color:var(--a)}
+.gc-lk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--b);border-radius:10px;padding:8px 10px;margin-bottom:6px}
+.gc-lk .gc-ln{flex:1;min-width:150px}
+.gc-lk .gc-ln b{display:block}
+.gc-lk .an-sub{font-size:11.5px}
+</style>
+<script>
+// ═══ 🔬 GRUPO DE CONTROLO (equipa Absolutos) ═══════════════════════════════
+// 4–8 nadadores dos Absolutos acompanhados individualmente, como a Kika: questionário de bem-estar pessoal,
+// carga individual, Previsão de Forma por nadador e assistente (cartão no Dashboard).
+// O treino, o Planeamento e a Dinâmica Semanal são os dos Absolutos.
+// Dados: D.grupoControlo = {eq:'Absolutos', ids:[nadadorId…], ts}
+var GC_EQ='Absolutos';
+var GC={lidos:{}};
+function gcIds(){var g=D.grupoControlo,ids=(g&&Array.isArray(g.ids))?g.ids:[];return ids.filter(function(id){return (D.nadadores||[]).some(function(n){return n.id===id&&!n.arquivado;});});}
+function gcNads(){var ids=gcIds();return (D.nadadores||[]).filter(function(n){return ids.indexOf(n.id)>=0;}).sort(function(a,b){return String(a.nome).localeCompare(String(b.nome),'pt');});}
+function gcNad(id){return (D.nadadores||[]).find(function(n){return n.id===id;})||null;}
+function gcAtivo(){return currentEscalao===GC_EQ&&!(typeof kkInfo==='function'&&kkInfo());}
+function gcKi(n){return {nad:n,key:GC_EQ,lbl:GC_EQ,gc:1};}
+function gcCandidatos(){return (D.nadadores||[]).filter(function(n){return !n.arquivado&&n.escalao===GC_EQ;}).sort(function(a,b){return String(a.nome).localeCompare(String(b.nome),'pt');});}
+// Lê (uma vez) as respostas que cada nadador deu na página dele; cb(houveNovas) no fim
+function gcCarregarTodos(cb,forcar){
+  var ids=gcIds().filter(function(id){return D.bemEstarLinks&&D.bemEstarLinks[id]&&(forcar||!GC.lidos[id]);});
+  if(!ids.length||typeof beCarregarExterno!=='function'){if(cb)cb(false);return;}
+  var n=ids.length,algum=false;
+  ids.forEach(function(id){GC.lidos[id]=1;beCarregarExterno(id,function(ok){if(ok)algum=true;if(--n===0&&cb)cb(algum);});});
+}
+// Estado de hoje de cada nadador do grupo
+function gcHoje(id){var b=beHoje(id);return b&&b.e.data===mpHojeISO()?b:null;}
+function gcResumoHoje(){
+  var ns=gcNads(),r={n:ns.length,resp:0,am:0,ve:0};
+  ns.forEach(function(n){var b=gcHoje(n.id);if(!b)return;r.resp++;if(b.est.st==='amarelo')r.am++;if(b.est.st==='vermelho')r.ve++;});
+  return r;
+}
+function gcCargaDe(n){try{var c=kkCarga(gcKi(n));return {c:c,acw:c.acwrS!=null?c.acwrS:c.acwrV};}catch(e){console.warn('gc carga:',e);return {c:null,acw:null};}}
+function gcAcwCor(x){return x==null?'':(x>1.5?'#ff4f6d':(x>1.3||x<0.8?'#f5c842':'#00e5a0'));}
+
+// ─── Painel na Análise (equipa Absolutos) ─────────────────────────────
+function gcPainel(){
+  var el=gi('anKika');if(!el)return;
+  el.style.display='block';
+  var ns=gcNads();
+  var h='<div class="kk-box"><div class="kk-h">🔬 Grupo de Controlo · '+(ns.length?ns.length+' nadador'+(ns.length>1?'es':''):'por definir')+'</div>';
+  if(!ns.length){
+    h+='<div class="kk-st"><span>Escolha os 4 a 8 nadadores dos Absolutos que quer acompanhar individualmente (bem-estar, carga e forma de cada um).</span></div>'
+      +'<div class="kk-bt"><button class="btn bp bs" id="btnGcSel">⚙️ Grupo de controlo</button></div></div>';
+    el.innerHTML=h;bon('btnGcSel',gcSelAbrir);return;
+  }
+  var r=gcResumoHoje();
+  h+='<div class="kk-st"><span>💚 Bem-estar hoje: <b>'+r.resp+'/'+r.n+'</b> responderam'+(r.am?' · 🟡 <b>'+r.am+'</b>':'')+(r.ve?' · 🔴 <b>'+r.ve+'</b>':'')+'</span></div>';
+  h+='<div style="overflow-x:auto;margin-bottom:10px"><table class="be-tb gc-tb"><thead><tr><th>Nadador</th><th>Bem-estar hoje</th><th>PSE</th><th>Rácio de carga</th><th>Alertas</th><th></th></tr></thead><tbody>';
+  ns.forEach(function(n){
+    var b=gcHoje(n.id),cg=gcCargaDe(n),al=cg.c?cg.c.alertas.filter(function(a){return a.st==='vermelho'||a.st==='amarelo';}):[];
+    h+='<tr data-gc-be="'+n.id+'" title="Abrir o bem-estar de '+anEsc(n.nome)+'"><td class="gc-n">'+anEsc(n.nome)+'</td>'
+      +'<td>'+(b?BE_IC[b.est.st]+' <b>'+beFmtTot(b.est.tot)+'</b>/'+BE_MAX+' <span class="an-sub">'+BE_PER[b.e.per]+'</span>':'<span class="an-sub">⚪ por responder</span>')+'</td>'
+      +'<td>'+(b&&b.e.pse!=null?beFmtTot(b.e.pse):'—')+'</td>'
+      +'<td>'+(cg.acw!=null?'<b style="color:'+gcAcwCor(cg.acw)+'">'+cg.acw.toFixed(2)+'</b>':'—')+'</td>'
+      +'<td style="white-space:normal;min-width:140px">'+(b&&b.est.motivo?anEsc(b.est.motivo):'')+(al.length?(b&&b.est.motivo?' · ':'')+al.map(function(a){return BE_IC[a.st]+' '+anEsc(a.t.split(' — ')[0]);}).join(' · '):'')+'</td>'
+      +'<td><button class="btn bg bs" data-gc-carga="'+n.id+'" title="Carga individual">⚖️</button></td></tr>';
+  });
+  h+='</tbody></table></div>';
+  h+='<div class="kk-bt"><button class="btn bp bs" id="btnGcBE">💚 Bem-estar do grupo</button><button class="btn bg bs" id="btnGcLinks">📲 Enviar links</button><button class="btn bg bs" id="btnGcSel">⚙️ Grupo de controlo</button></div></div>';
+  el.innerHTML=h;
+  bon('btnGcBE',function(){beAbrir();});bon('btnGcLinks',gcLinksAbrir);bon('btnGcSel',gcSelAbrir);
+  el.querySelectorAll('[data-gc-be]').forEach(function(tr){tr.addEventListener('click',function(ev){if(ev.target.closest('[data-gc-carga]'))return;beAbrir(this.getAttribute('data-gc-be'),'tabela');});});
+  el.querySelectorAll('[data-gc-carga]').forEach(function(b){b.addEventListener('click',function(ev){ev.stopPropagation();gcCargaAbrir(this.getAttribute('data-gc-carga'));});});
+  gcCarregarTodos(function(novas){if(novas&&gcAtivo())gcPainel();});
+}
+function gcCargaAbrir(id){
+  var n=gcNad(id);if(!n)return;var ki=gcKi(n);
+  beCarregarExterno(id,function(){if(gi('mKkCarga').classList.contains('on'))kkCargaRender(ki);});
+  kkCargaRender(ki);openM('mKkCarga');
+}
+
+// ─── Bem-estar: separador "Grupo" + um separador por nadador ──────────
+function gcTabsHTML(){
+  var ns=gcNads(),cur=BE_STATE.nad;
+  return '<div class="gc-tabs"><button class="gc-tab'+(cur==='__grupo'?' on':'')+'" data-gc-tab="__grupo">👥 Grupo</button>'
+    +ns.map(function(n){var b=gcHoje(n.id);return '<button class="gc-tab'+(cur===n.id?' on':'')+'" data-gc-tab="'+n.id+'">'+anEsc(n.nome)+' <i>'+(b?BE_IC[b.est.st]:'⚪')+'</i></button>';}).join('')+'</div>';
+}
+function gcTabsLigar(){
+  gi('beBody').querySelectorAll('[data-gc-tab]').forEach(function(b){b.addEventListener('click',function(){
+    var id=this.getAttribute('data-gc-tab');if(typeof beLerCampos==='function'&&BE_STATE.nad!=='__grupo')beLerCampos();
+    if(id==='__grupo'){BE_STATE.nad='__grupo';gcBeRender();return;}
+    gcBeNadador(id,BE_STATE.ver==='grupo'?'tabela':BE_STATE.ver);
+  });});
+}
+function gcBeNadador(id,ver){
+  BE_STATE.nad=id;BE_STATE.data=mpHojeISO();BE_STATE.per=bePerAgora();BE_STATE.ver=ver||'tabela';BE_STATE.mes='';
+  beCarregarForm();beRender();
+  if(!GC.lidos[id]){GC.lidos[id]=1;beCarregarExterno(id,function(ok){if(ok&&gi('mBemEstar').classList.contains('on')&&BE_STATE.nad===id){beCarregarForm();beRender();}});}
+}
+function gcBeGrupo(){
+  BE_STATE.gc=1;BE_STATE.nad='__grupo';BE_STATE.ver='grupo';
+  gcBeRender();openM('mBemEstar');
+  gcCarregarTodos(function(novas){if(novas&&gi('mBemEstar').classList.contains('on')&&BE_STATE.nad==='__grupo')gcBeRender();},true);
+}
+function gcBeRender(){
+  gi('beT').textContent='💚 Bem-estar · Grupo de Controlo';
+  gi('btnBeSave').style.display='none';
+  var ns=gcNads(),hoje=mpHojeISO(),h=gcTabsHTML();
+  if(!ns.length){gi('beBody').innerHTML=h+'<div class="an-empty">Ainda não escolheu os nadadores do grupo de controlo.</div><div style="margin-top:10px"><button class="btn bp bs" id="btnGcSel2">⚙️ Grupo de controlo</button></div>';gcTabsLigar();bon('btnGcSel2',gcSelAbrir);return;}
+  var r=gcResumoHoje();
+  h+='<div class="an-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px">'
+    +'<div class="an-kpi"><div class="an-kl">Responderam hoje</div><div class="an-kv">'+r.resp+' / '+r.n+'</div></div>'
+    +'<div class="an-kpi"><div class="an-kl">🟡 · 🔴 hoje</div><div class="an-kv">'+r.am+' · '+r.ve+'</div></div>'
+    +'<div class="an-kpi"><div class="an-kl">Bem-estar médio hoje</div><div class="an-kv">'+(function(){var t=ns.map(function(n){var b=gcHoje(n.id);return b?b.est.tot:null;}).filter(function(x){return x!=null;});return t.length?beFmtTot(anMean(t).toFixed(1))+' / '+BE_MAX:'—';})()+'</div></div></div>';
+  // Hoje: uma linha por nadador
+  h+='<div class="ev-sub">Hoje · '+anDateLbl(hoje)+'</div><div style="overflow-x:auto;margin-bottom:12px"><table class="be-tb gc-tb"><thead><tr><th>Nadador</th><th>AM</th><th>PM</th><th>Estado</th><th>Sono (h)</th><th>Observações</th><th>Última resposta</th></tr></thead><tbody>';
+  ns.forEach(function(n){
+    var l=beEntradas(n.id),hj=l.filter(function(x){return x.data===hoje;}),ult=l[l.length-1];
+    var cel=function(per){var e=hj.find(function(x){return x.per===per;});if(!e)return '<td class="an-sub">—</td>';var es=beEstado(n.id,e,l);return '<td>'+BE_IC[es.st]+' <b>'+beFmtTot(es.tot)+'</b>'+(e.pse!=null?' <span class="an-sub">PSE '+beFmtTot(e.pse)+'</span>':'')+'</td>';};
+    var b=gcHoje(n.id),lnk=D.bemEstarLinks&&D.bemEstarLinks[n.id];
+    h+='<tr data-gc-ir="'+n.id+'" title="Ver as respostas de '+anEsc(n.nome)+'"><td class="gc-n">'+anEsc(n.nome)+'</td>'+cel('m')+cel('t')
+      +'<td style="white-space:normal;min-width:130px">'+(b?(b.est.motivo?anEsc(b.est.motivo):'pronto para treinar'):(lnk?'⚪ por responder':'<span style="color:#f5c842">🔗 sem link</span>'))+'</td>'
+      +'<td>'+(b&&b.e.horasSono?b.e.horasSono:'—')+'</td><td style="white-space:normal;min-width:120px">'+anEsc((hj.map(function(x){return x.nota||'';}).filter(Boolean)).join(' · '))+'</td>'
+      +'<td>'+(ult?beTreinoLbl(ult):'nunca')+'</td></tr>';
+  });
+  h+='</tbody></table></div>';
+  // Últimos 14 dias: grelha nadador × dia (bem-estar da última resposta do dia)
+  var dias=[];for(var i=13;i>=0;i--)dias.push(anDateAdd(hoje,-i));
+  h+='<div class="ev-sub">Últimos 14 dias · bem-estar (0–'+BE_MAX+', última resposta de cada dia)</div><div style="overflow-x:auto;margin-bottom:6px"><table class="gc-grid"><thead><tr><th class="gc-n">Nadador</th>'
+    +dias.map(function(d){var p=d.split('-');return '<th>'+p[2]+'/'+p[1]+'</th>';}).join('')+'<th>Média</th></tr></thead><tbody>';
+  ns.forEach(function(n){
+    var l=beEntradas(n.id),tots=[];
+    h+='<tr><td class="gc-n">'+anEsc(n.nome)+'</td>'+dias.map(function(d){var e=l.filter(function(x){return x.data===d;}).pop();if(!e)return '<td><span class="gc-c v">·</span></td>';var es=beEstado(n.id,e,l);tots.push(es.tot);
+      return '<td><span class="gc-c" style="background:'+BE_COR[es.st]+'" title="'+anEsc(n.nome+' · '+beTreinoLbl(e)+' · '+beFmtTot(es.tot)+'/'+BE_MAX+(e.pse!=null?' · PSE '+beFmtTot(e.pse):'')+(es.motivo?' · '+es.motivo:''))+'">'+Math.round(es.tot)+'</span></td>';}).join('')
+      +'<td><b>'+(tots.length?beFmtTot(anMean(tots).toFixed(1)):'—')+'</b></td></tr>';
+  });
+  h+='</tbody></table></div><div class="an-sub" style="margin-bottom:12px">🟢 bem · 🟡 atenção · 🔴 em baixo (total ou um item ≤2, ou 20% abaixo do habitual do próprio nadador). Clique num nome para ver as respostas dele.</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn bp bs" id="btnGcLinks2">📲 Enviar links</button><button class="btn bg bs" id="btnGcSel2">⚙️ Grupo de controlo</button><button class="btn bg bs" id="btnGcXls">📥 Exportar Excel (todos)</button><button class="btn bg bs" id="btnGcRel">🔄 Atualizar respostas</button></div>';
+  gi('beBody').innerHTML=h;gcTabsLigar();
+  gi('beBody').querySelectorAll('[data-gc-ir]').forEach(function(tr){tr.addEventListener('click',function(){gcBeNadador(this.getAttribute('data-gc-ir'),'tabela');});});
+  bon('btnGcLinks2',gcLinksAbrir);bon('btnGcSel2',gcSelAbrir);bon('btnGcXls',gcExportar);
+  bon('btnGcRel',function(){gcCarregarTodos(function(){if(BE_STATE.nad==='__grupo')gcBeRender();toast('Respostas atualizadas','success');},true);});
+}
+function gcExportar(){
+  var ns=gcNads();if(!ns.length)return;
+  var linha=function(n,x,l){var es=beEstado(n.id,x,l),r={Nadador:n.nome,'Data do treino':x.data,'Treino':BE_PER[x.per||'']};
+    BE_PERGS.forEach(function(it){r[it.c]=beVal(x,it.k);});r['Bem-estar (0-50)']=beTotal(x);r.Estado=es.st;r.Motivo=es.motivo||'';
+    r['Horas de sono']=x.horasSono===''||x.horasSono==null?'':parseFloat(x.horasSono);r['Respondido por']=x.por==='nadadora'?'nadador':'treinador';r['Observações']=x.nota||'';return r;};
+  var nome='bem_estar_grupo_controlo_'+String(cs).replace('/','-');
+  try{
+    if(typeof XLSX!=='undefined'){
+      var wb=XLSX.utils.book_new(),todas=[];
+      ns.forEach(function(n){var l=beEntradas(n.id);l.forEach(function(x){todas.push(linha(n,x,l));});});
+      todas.sort(function(a,b){return a['Data do treino']<b['Data do treino']?-1:(a['Data do treino']>b['Data do treino']?1:String(a.Nadador).localeCompare(b.Nadador));});
+      XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(todas.length?todas:[{Nadador:'',Nota:'sem respostas'}]),'Grupo');
+      var usados={};
+      ns.forEach(function(n){var l=beEntradas(n.id),rows=l.map(function(x){var r=linha(n,x,l);delete r.Nadador;return r;});
+        var sh=String(n.nome).replace(/[\\\/\?\*\[\]:]/g,'').slice(0,28),k=sh,i=2;while(usados[k])k=sh.slice(0,26)+' '+(i++);usados[k]=1;
+        XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{Nota:'sem respostas'}]),k);});
+      XLSX.writeFile(wb,nome+'.xlsx');toast('Excel exportado (um separador por nadador)','success');return;
+    }
+  }catch(e){console.warn('xlsx:',e);}
+  var rows=[];ns.forEach(function(n){var l=beEntradas(n.id);l.forEach(function(x){rows.push(linha(n,x,l));});});
+  var cols=Object.keys(rows[0]||{Nadador:''}),csv='\ufeff'+cols.join(';')+'\n'+rows.map(function(r){return cols.map(function(c){return '"'+String(r[c]==null?'':r[c]).replace(/"/g,'""')+'"';}).join(';');}).join('\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=nome+'.csv';document.body.appendChild(a);a.click();a.remove();toast('Exportado (CSV)','success');
+}
+
+// ─── ⚙️ Escolher os nadadores do grupo ────────────────────────────────
+function gcSelAbrir(){
+  var ids=gcIds(),cand=gcCandidatos();
+  var h='<div class="an-sub" style="margin-bottom:10px">Nadadores da equipa <b>'+GC_EQ+'</b>. Marque os 4 a 8 que quer acompanhar individualmente. Pode mudar a lista quando quiser: as respostas já dadas não se perdem.</div>'
+    +'<div class="gc-sel">'+cand.map(function(n){var on=ids.indexOf(n.id)>=0;return '<label class="'+(on?'on':'')+'"><input type="checkbox" value="'+n.id+'"'+(on?' checked':'')+'>'+anEsc(n.nome)+(D.bemEstarLinks&&D.bemEstarLinks[n.id]?' <span class="an-sub" title="Já tem link do questionário">🔗</span>':'')+'</label>';}).join('')+'</div>'
+    +'<div class="an-sub" id="gcSelN" style="margin-top:10px"></div>';
+  gi('gcSelBody').innerHTML=h;
+  var conta=function(){var n=gi('gcSelBody').querySelectorAll('input:checked').length;gi('gcSelN').innerHTML='<b>'+n+'</b> selecionado'+(n===1?'':'s')+(n&&(n<4||n>8)?' · <span style="color:#f5c842">o recomendado são 4 a 8</span>':'');};
+  gi('gcSelBody').querySelectorAll('input').forEach(function(i){i.addEventListener('change',function(){this.parentNode.classList.toggle('on',this.checked);conta();});});
+  conta();openM('mGcSel');
+}
+function gcSelGuardar(){
+  var ids=[].map.call(gi('gcSelBody').querySelectorAll('input:checked'),function(i){return i.value;});
+  D.grupoControlo={eq:GC_EQ,ids:ids,ts:new Date().toISOString()};
+  save();closeM('mGcSel');toast('Grupo de controlo: '+ids.length+' nadador'+(ids.length===1?'':'es'),'success');
+  gcRefrescar();
+}
+function gcRefrescar(){
+  try{if(gi('pg-analise')&&gi('pg-analise').classList.contains('on'))kkPainel();}catch(e){}
+  try{if(gi('mBemEstar').classList.contains('on')&&BE_STATE.gc){if(BE_STATE.nad==='__grupo'||gcIds().indexOf(BE_STATE.nad)<0){BE_STATE.nad='__grupo';gcBeRender();}else beRender();}}catch(e){}
+  try{kkDashAtalhos();}catch(e){}try{if(typeof akRender==='function')akRender();}catch(e){}
+  try{if(gi('pg-forma')&&gi('pg-forma').classList.contains('on')&&typeof fmRender==='function')fmRender();}catch(e){}
+}
+
+// ─── 📲 Links do questionário ─────────────────────────────────────────
+function gcTok(){return Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,6);}
+function gcTel(n){var t=String((n&&n.contacto)||'').replace(/[^\d+]/g,'');if(!t)return '';t=t.replace(/^\+/,'').replace(/^00/,'');if(/^9\d{8}$/.test(t))t='351'+t;return /^\d{9,15}$/.test(t)?t:'';}
+function gcMsg(n){return 'Olá '+kkPrimeiro(n)+'! 👋\nEste é o teu link pessoal para o questionário de bem-estar do CN Felgueiras. Responde depois de cada treino (demora 1 minuto):\n'+beLinkUrl(n.id)+'\nGuarda-o, serve para a época toda.';}
+function gcLinksAbrir(){gcLinksRender();openM('mGcLinks');}
+function gcLinksRender(){
+  var ns=gcNads(),falta=ns.filter(function(n){return !(D.bemEstarLinks&&D.bemEstarLinks[n.id]);});
+  var h='<div class="an-sub" style="margin-bottom:10px">Cada nadador tem um link pessoal (sem login, só vê o questionário dele). As respostas aparecem no separador com o nome dele, em 💚 Bem-estar.</div>';
+  if(!ns.length)h+='<div class="an-empty">Escolha primeiro os nadadores em ⚙️ Grupo de controlo.</div>';
+  if(falta.length)h+='<div style="margin-bottom:10px"><button class="btn bp bs" id="btnGcGerar">🔗 Gerar links em falta ('+falta.length+')</button></div>';
+  ns.forEach(function(n){
+    var tok=D.bemEstarLinks&&D.bemEstarLinks[n.id],tel=gcTel(n);
+    h+='<div class="gc-lk"><div class="gc-ln"><b>'+anEsc(n.nome)+'</b><span class="an-sub">'+(tok?'🔗 link criado':'sem link')+' · '+(tel?'📞 '+anEsc(n.contacto):'sem telemóvel na ficha')+'</span></div>'
+      +(tok?'<button class="btn bp bs" data-gc-wa="'+n.id+'">📲 WhatsApp</button><button class="btn bg bs" data-gc-cp="'+n.id+'">📋 Copiar</button>':'<button class="btn bg bs" data-gc-gera="'+n.id+'">🔗 Gerar link</button>')+'</div>';
+  });
+  gi('gcLkBody').innerHTML=h;
+  bon('btnGcGerar',function(){if(!D.bemEstarLinks)D.bemEstarLinks={};falta.forEach(function(n){D.bemEstarLinks[n.id]=gcTok();BE_EXT[n.id]=[];});save();toast(falta.length+' link(s) criado(s)','success');gcLinksRender();});
+  gi('gcLkBody').querySelectorAll('[data-gc-gera]').forEach(function(b){b.addEventListener('click',function(){var id=this.getAttribute('data-gc-gera');if(!D.bemEstarLinks)D.bemEstarLinks={};D.bemEstarLinks[id]=gcTok();BE_EXT[id]=[];save();toast('Link criado','success');gcLinksRender();});});
+  gi('gcLkBody').querySelectorAll('[data-gc-wa]').forEach(function(b){b.addEventListener('click',function(){var n=gcNad(this.getAttribute('data-gc-wa')),tel=gcTel(n);window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(gcMsg(n)),'_blank');});});
+  gi('gcLkBody').querySelectorAll('[data-gc-cp]').forEach(function(b){b.addEventListener('click',function(){var t=gcMsg(gcNad(this.getAttribute('data-gc-cp')));
+    var ok=function(){toast('Mensagem copiada','success');},alt=function(){var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();ok();};
+    try{navigator.clipboard.writeText(t).then(ok,alt);}catch(e){alt();}});});
+}
+
+// ─── Dashboard: atalho do bem-estar ────────────────────────────────────
+function gcDash(){
+  var el=gi('dshKkBE');if(!el)return;var t=el.querySelector('.dsh-action-title'),d=gi('dshKkBEdesc');
+  if(gcAtivo()&&gcIds().length){var r=gcResumoHoje();el.style.display='';if(t)t.textContent='Bem-estar · Grupo de Controlo';if(d)d.textContent=r.resp+'/'+r.n+' responderam hoje'+(r.am?' · 🟡 '+r.am:'')+(r.ve?' · 🔴 '+r.ve:'');
+    gcCarregarTodos(function(novas){if(novas&&gcAtivo())gcDash();});}
+  else if(t)t.textContent='Bem-estar Kika';
+}
+
+(function gcInit(){
+  function wire(){
+    if(!gi('mGcSel')){
+      var w=document.createElement('div');
+      w.innerHTML='<div class="mo" id="mGcSel"><div class="md mw" style="width:640px"><div class="mt">⚙️ Grupo de Controlo · Absolutos</div><div id="gcSelBody"></div>'
+        +'<div class="ma"><button class="btn bg" id="btnGcSelC">Cancelar</button><button class="btn bp" id="btnGcSelOk">💾 Guardar</button></div></div></div>'
+        +'<div class="mo" id="mGcLinks"><div class="md mw" style="width:620px"><div class="mt">📲 Links do questionário · Grupo de Controlo</div><div id="gcLkBody"></div><div class="ma"><button class="btn bg" id="btnGcLkX">Fechar</button></div></div></div>';
+      while(w.firstChild)document.body.appendChild(w.firstChild);
+      bon('btnGcSelC',function(){closeM('mGcSel');});bon('btnGcSelOk',gcSelGuardar);
+      bon('btnGcLkX',function(){closeM('mGcLinks');});
+    }
+    // Painel da Análise: com a equipa Absolutos aparece o painel do grupo
+    if(typeof kkPainel==='function'&&!kkPainel.__gc){var kp=kkPainel;kkPainel=function(){var r=kp.apply(this,arguments);try{if(gcAtivo())gcPainel();}catch(e){console.warn('gc:',e);}return r;};kkPainel.__gc=1;}
+    // Bem-estar: sem nadador escolhido e com os Absolutos → separador "Grupo"
+    if(typeof beAbrir==='function'&&!beAbrir.__gc){var ba=beAbrir;beAbrir=function(nadId,ver){
+      if(gcAtivo()){if(!nadId)return gcBeGrupo();BE_STATE.gc=1;var r=ba.call(this,nadId,ver);GC.lidos[nadId]=1;return r;}
+      BE_STATE.gc=0;return ba.apply(this,arguments);};beAbrir.__gc=1;}
+    if(typeof beRender==='function'&&!beRender.__gc){var br=beRender;beRender=function(){
+      if(BE_STATE.gc&&BE_STATE.nad==='__grupo')return gcBeRender();
+      var r=br.apply(this,arguments);
+      if(BE_STATE.gc&&gi('beBody')){gi('beBody').insertAdjacentHTML('afterbegin',gcTabsHTML());gcTabsLigar();}
+      return r;};beRender.__gc=1;}
+    if(typeof kkDashAtalhos==='function'&&!kkDashAtalhos.__gc){var kd=kkDashAtalhos;kkDashAtalhos=function(){var r=kd.apply(this,arguments);try{gcDash();}catch(e){console.warn('gc dash:',e);}return r;};kkDashAtalhos.__gc=1;}
+    // Previsão de Forma: vista do grupo e uma vista por nadador
+    if(typeof fmVistas==='function'&&!fmVistas.__gc){var fv=fmVistas;fmVistas=function(){var v=fv.apply(this,arguments),ns=gcNads();
+      if(ns.length){v.push({id:'gc',lbl:'🔬 Grupo de controlo',key:GC_EQ,ids:ns.map(function(n){return n.id;})});ns.forEach(function(n){v.push({id:'gc_'+n.id,lbl:'🔬 '+n.nome,key:GC_EQ,ki:gcKi(n)});});}
+      return v;};fmVistas.__gc=1;}
+    if(typeof fmBeIds==='function'&&!fmBeIds.__gc){var fb=fmBeIds;fmBeIds=function(v){if(v&&v.ids)return v.ids.slice();return fb.apply(this,arguments);};fmBeIds.__gc=1;}
+    setTimeout(function(){try{gcDash();}catch(e){}},400);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
+})();
+</script>
+<!-- GC-FIM -->
 </body>
 </html>
